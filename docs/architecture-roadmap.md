@@ -517,7 +517,7 @@ stockpilot-ai/
 2. **为什么现在做**：先让“一个研究运行到底是什么”可验证，避免后续围绕模糊需求堆代码。
 3. **核心知识**：Agent/Tool/Workflow 的区别；Schema 边界；as_of 与运行上下文。此时先理解，不急着引入框架。
 4. **功能**：最小配置、CLI、健康检查、基础日志；读取合成 fixture，校验 `RunContext` 和 `EvidenceRef` 并输出校验结果。
-5. **目录变化**：README、pyproject、锁文件、config、cli、最小 api、schemas/common、tests/fixtures、docs/scope 与 learning/phase-01。
+5. **目录变化**：pyproject、锁文件、config、cli、最小 api、schemas/common、tests/fixtures；契约、目录与验收细节见 `docs/phase-01.md`。
 6. **验收标准**：无模型 Key、断网也能运行；有时间区的合法样本通过；越过截点的证据被业务校验拒绝；日志有 run_id，敏感配置不进入日志。
 7. **常见错误**：一次装齐所有框架；先建几十个空目录；把“校验成功”写成“推荐生成成功”。
 8. **面试问题**：为什么从数据契约开始，而不是先写 Agent？
@@ -733,41 +733,11 @@ MCP 采用 host/client/server 架构，可暴露工具、资源等能力；本�
 
 ## 13. 第一阶段具体怎么做
 
-下一次开发只做 Phase 1，把任务控制在一个离线闭环：
+下一次开发只做 Phase 1，把任务控制在一个离线闭环。
 
-**第一个学习单元：先解释边界。** 用一个虚构股票案例，区分采集服务、Tool、Agent、图节点；你先说明“盘后哪些信息不能用于当天决策”，再确定 `as_of`。
+**Phase 1 的完整规格（目标、学习单元、最小契约、初始目录、实施清单与验收标准）只在 [`docs/phase-01.md`](phase-01.md) 维护，本节不再重复其内容。**
 
-**第二个学习单元：确定最小契约。** 一起画出 `RunContext`、`EvidenceRef`、`DataQualityIssue` 的字段。只实现这三类必要结构与截点校验，不提前实现全部 StockAnalysis/RiskAssessment。
-
-**第三个学习单元：建立最小环境。** Python 3.12、依赖锁、Pydantic、基本 FastAPI 健康检查、CLI、配置和日志。此阶段不需要模型 Key、数据库或真实股票接口。
-
-**第四个学习单元：跑通与解释。** 一个合成样本通过；一条晚于截点的证据被拒绝；缺失来源或非法时间的样本报出清晰错误。CLI 输出的是“研究输入验证结果”，不伪装成 Agent 推荐。
-
-**第五个学习单元：Review。** 你用自己的话解释输入、数据流和失败情况，再决定是否进入 Phase 2。
-
-Phase 1 的初始目录预计只有：
-
-```text
-stockpilot-ai/
-├── README.md
-├── pyproject.toml
-├── uv.lock
-├── .env.example
-├── .gitignore
-├── src/stockpilot/
-│   ├── __init__.py
-│   ├── config.py
-│   ├── cli.py
-│   ├── logging.py
-│   ├── schemas/common.py
-│   └── api/main.py
-├── tests/
-│   ├── fixtures/research_input.json
-│   └── unit/test_input_contract.py
-└── docs/
-    ├── scope.md
-    └── learning/phase-01.md
-```
+两份说明若出现分歧，以 `docs/phase-01.md` 为准。
 
 首阶段交付不是股票推荐，而是一个你可以解释并验证的运行起点。适合你亲手完成的部分：先写合法/非法样本、说明字段含义、预测校验结果；我负责讲概念、帮助实现和 Review，避免变成复制整套项目。
 
