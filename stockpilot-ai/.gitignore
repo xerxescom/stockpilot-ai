@@ -1,0 +1,34 @@
+# Credentials and machine-local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Python and local tools
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Generated/private runtime data; reviewed fixtures belong in tests/fixtures
+data/
+artifacts/
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
