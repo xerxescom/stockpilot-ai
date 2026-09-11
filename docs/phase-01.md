@@ -1,6 +1,6 @@
 # Phase 1：项目契约、最小环境与离线样本
 
-状态：待开始。本文是 Phase 1 的**唯一规格**，包含目标、学习顺序、最小契约、初始目录、实施清单与验收标准。
+状态：实现与自动验证已完成，尚待用户完成 Review。本文是 Phase 1 的**唯一规格**，包含目标、学习顺序、最小契约、初始目录、实施清单与验收标准。
 
 原先分散在 `docs/architecture-roadmap.md` 第 13 节的重复内容已合并到本文，第 13 节改为指向本文。两份说明不一致时，以本文为准。
 
@@ -8,7 +8,7 @@
 
 建立一个可解释、可验证的离线起点：读取合成研究输入，校验结构、来源和时间截点，输出验证结果。
 
-本阶段只把一条边界变成可执行的检查：**只有 `as_of` 之前实际可见的信息，才允许进入研究输入。**
+本阶段把以下边界变成可执行的检查：**只有截至 `as_of`（包含该时刻）已发布且系统已观察到的证据版本，才允许进入研究输入。** 同时校验来源字段、标的关联与基础日期关系。
 
 ## 为什么现在做
 
@@ -24,25 +24,35 @@
 
 ## 最小契约（本阶段范围）
 
-| Schema | 关键字段 | 状态 |
+| Schema | 关键字段 | 本阶段约定 |
 |---|---|---|
-| `RunContext` | run_id、as_of、trade_date、next_trade_date、universe_version、snapshot_id、strategy_version | 字段在第 2 个学习单元与你共同确认 |
-| `EvidenceRef` | evidence_id、source、source_url、published_at、first_observed_at、content_hash、excerpt | 同上 |
-| `DataQualityIssue` | 至少需要：issue 标识、指向的字段或标的、严重级别、原因代码、来源与观察时间 | 草案，字段待确认 |
+| `RunContext` | run_id、as_of、trade_date、next_trade_date、symbols、universe_version、snapshot_id、strategy_version | 运行 ID 使用 UUID；symbols 声明本次研究的目标股票 |
+| `EvidenceRef` | evidence_id、source、source_url、symbols、published_at、first_observed_at、content_hash、excerpt | 证据可关联多个股票；两个时间都需要带时区 |
+| `DataQualityIssue` | issue_id、field、severity、category、code、message、evidence_id、source、first_observed_at | 一个明确问题；不可用的来源/观察时间等上下文字段为 null |
 
-`DataQualityIssue` 此前只在路线图中被提出、没有字段定义；上面的草案是本阶段需要补齐的内容。
+以上实现了对话中认可的最小方案，字段可以在本阶段 Review 时继续修正。`ResearchInput` 只是包含 `context` 和 `evidence` 的 TypedDict 输入信封，由 Pydantic `TypeAdapter` 真正执行校验；未增加股票分析或风控结构。
+
+### 字段语义与检查顺序
+
+1. **结构校验**：JSON 必须包含 context 和至少一条 evidence；目标与证据 symbols 均为非空字符串列表。来源、摘要、各版本/标识不能为空，来源 URL 必须为 HTTP(S)，content_hash 必须为 64 位小写十六进制 SHA-256 格式。未知字段拒绝，日期使用 ISO 日期，时间使用带时区 ISO 时间，数字时间戳拒绝。
+2. **业务校验**：仅结构全部通过后执行。每条证据的 `published_at ≤ first_observed_at ≤ as_of`；逐项报告两个时间是否越过截点。trade_date 等于截点的北京时间日期，next_trade_date 晚于 trade_date。每条证据至少关联一个目标股票，同批证据 ID 不得重复。
+3. **返回结果**：有错误则整份输入失败，保留所有本轮发现的问题，不静默删除证据。只支持 severity=error；warning 和部分通过留待有实际需求时定义。category 区分 structure、business、io；结构失败时不运行后续业务检查。
+
+`issue_id` 在单次结果内以 issue-1 等编号定位；`field` 使用 evidence.0.first_observed_at 等路径。结构失败时不复制未经校验的来源或观察时间；run_id 能单独解析为 UUID 时仍保留，否则输出 null。日志只保存时间、事件名、run_id、状态与问题数，不输出原始输入或环境变量。
+
+next_trade_date 由输入提供，当前只检查先后关系，不查询交易日历；symbols 是明确字符串匹配，不检查真实证券代码。source_url 只校验格式、不访问网页；content_hash 只校验格式，尚未取得全文来核验哈希，也不能证明来源真实或内容支持结论。快照和版本当前是引用字段，真正的快照冻结在 Phase 2 实现。
 
 ## 实施清单
 
-- [ ] 固定 Python 3.12，建立 pyproject.toml 与依赖锁文件。
-- [ ] 加入 Pydantic、基础 FastAPI 和必要开发工具。
-- [ ] 定义运行 ID、带时区截点、证据来源与观察时间等最小字段。
-- [ ] 确定 `DataQualityIssue` 的最小字段与严重级别语义。
-- [ ] 明确结构校验（Pydantic 类型/必填）与跨字段业务校验（不得晚于截点、标的一致）的区别。
-- [ ] 实现离线输入验证 CLI。
-- [ ] 实现健康检查入口与基础日志（含 run_id，不含敏感配置）。
-- [ ] 编写合成输入 `tests/fixtures/research_input.json` 与关键边界测试。
-- [ ] 记录用户对概念、数据流和失败情况的解释。
+- [x] 固定 Python 3.12，建立 pyproject.toml 与依赖锁文件。
+- [x] 加入 Pydantic、基础 FastAPI 和必要开发工具。
+- [x] 定义运行 ID、带时区截点、证据来源与观察时间等最小字段。
+- [x] 确定 `DataQualityIssue` 的最小字段与严重级别语义。
+- [x] 明确结构校验（Pydantic 类型/必填）与跨字段业务校验（不得晚于截点、标的一致）的区别。
+- [x] 实现离线输入验证 CLI。
+- [x] 实现健康检查入口与基础日志（含 run_id，不含敏感配置）。
+- [x] 编写合成输入 `tests/fixtures/research_input.json` 与关键边界测试。
+- [ ] 完成用户对字段用途、完整数据流和失败情况的 Review；初步时间边界与错误分类理解已记录。
 
 ## 初始目录
 
@@ -62,19 +72,21 @@ stockpilot-ai/
 │   ├── config.py
 │   ├── cli.py
 │   ├── logging.py
+│   ├── validation.py
 │   ├── schemas/common.py
 │   └── api/main.py
 ├── tests/
 │   ├── fixtures/research_input.json
-│   └── unit/test_input_contract.py
+│   ├── fixtures/research_input_late.json
+│   └── unit/  # 输入契约、CLI 和健康检查测试
 └── docs/
     ├── requirements.md
     ├── architecture-roadmap.md
     └── phase-01.md
 ```
 
-已存在：README.md、AGENTS.md、.gitignore、.gitattributes、docs 下三份文档。
-本阶段新增：pyproject.toml、uv.lock、.env.example、src/、tests/。
+原有：README.md、AGENTS.md、.gitignore、.gitattributes、需求/架构/阶段规格。
+本阶段新增：pyproject.toml、uv.lock、.python-version、.env.example、src/、tests/ 与阶段 Review 记录。实际检查逻辑放在 validation.py，避免 CLI 同时负责参数处理和全部业务规则。
 
 ## 验收标准
 
@@ -100,6 +112,8 @@ stockpilot-ai/
 
 ## Review 与面试表达
 
+学习记录、验证结果与待你解释的问题见 [Phase 1 Review](phase-01-review.md)。Review 尚未通过，不自动进入 Phase 2。
+
 回答：现在系统能做什么；哪些逻辑是确定性的；为何 LLM 尚未参与；数据怎样流动；验证覆盖了哪些边界；Phase 2 为什么需要真实数据与快照。
 
 面试问题：“为什么不先写一个选股 Agent？”
@@ -109,3 +123,7 @@ stockpilot-ai/
 ## 下一步门禁
 
 完成以上清单并 Review 通过后，经你确认再进入 Phase 2。本文档是 Phase 1 的唯一验收依据。
+
+## 实现参考
+
+本阶段核实了 Pydantic 的 [日期/时间类型](https://docs.pydantic.dev/latest/api/standard_library_types/)、[TypeAdapter](https://docs.pydantic.dev/latest/api/type_adapter/) 与 [配置](https://docs.pydantic.dev/latest/api/config/)，使用带时区类型、严格 JSON 校验与禁止未知字段。依赖按 [uv 锁定与同步说明](https://docs.astral.sh/uv/concepts/projects/sync/) 写入 uv.lock。健康检查测试使用 HTTPX 官方支持的 [ASGITransport](https://www.python-httpx.org/advanced/transports/#asgi-transport)，直接调用应用，无需启动网络服务。
