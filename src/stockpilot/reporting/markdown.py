@@ -87,6 +87,10 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
         ]
     )
 
+    if status == "rejected":
+        lines.append("> **人工审核拒绝**：本次研究在人工审核环节被拒绝发布，不输出最终推荐标的。")
+        lines.append("")
+
     if not selected:
         lines.append(
             f"> **空名单说明**：{screener.get('empty_reason', '无满足确定性筛选条件标的。')}"
@@ -104,8 +108,12 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
             ind = item.get("indicators") or {}
             cand = cand_by_sym.get(sym, {})
             analysis = cand.get("analysis") or {}
-            ag_status = cand.get("status", "-")
-            assessment = analysis.get("assessment", "degraded") if analysis else "degraded"
+            ag_status = cand.get("status", "rejected" if status == "rejected" else "-")
+            assessment = (
+                analysis.get("assessment", "degraded")
+                if analysis
+                else ("rejected" if status == "rejected" else "degraded")
+            )
             conf = (
                 f"{analysis['confidence']:.2f} (未校准)"
                 if isinstance(analysis.get("confidence"), (int, float))
@@ -188,6 +196,24 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
             codes = ", ".join(f"`{c}`" for c in ex.get("reason_codes", []))
             lines.append(f"| `{ex['symbol']}` | {sc} | {codes} | {ex.get('details', '')} |")
         lines.append("")
+
+    human_review = payload.get("human_review")
+    if human_review:
+        kept = ", ".join(f"`{s}`" for s in (human_review.get("kept_symbols") or [])) or "无"
+        dropped = ", ".join(f"`{s}`" for s in (human_review.get("dropped_symbols") or [])) or "无"
+        note = human_review.get("note") or "（无）"
+        lines.extend(
+            [
+                "## 人工审核记录",
+                "",
+                f"- 审核决策：`{human_review.get('decision')}` | "
+                f"审核人：`{human_review.get('reviewer')}` | "
+                f"时间：`{human_review.get('reviewed_at')}`",
+                f"- 保留标的：{kept} | 剔除标的：{dropped}",
+                f"- 审核备注：{note}",
+                "",
+            ]
+        )
 
     _append_node_trace(lines, payload.get("node_trace") or [])
     return "\n".join(lines)

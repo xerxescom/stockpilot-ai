@@ -8,6 +8,7 @@ class ResearchState(TypedDict, total=False):
 
     # 不可变运行参数
     run_id: str
+    thread_id: str
     snapshot_dir: str
     as_of: str
     strategy_version: str
@@ -19,6 +20,7 @@ class ResearchState(TypedDict, total=False):
     output_dir: str | None
     db_url: str | None
     fake_scenario: str
+    require_human_review: bool
 
     # 节点流转增量状态
     snapshot_meta: dict[str, Any]
@@ -28,8 +30,17 @@ class ResearchState(TypedDict, total=False):
     candidate_records: list[dict[str, Any]]
     validated_candidates: list[dict[str, Any]]
     evidence_catalog: dict[str, dict[str, Any]]
+    human_review: dict[str, Any] | None
+    interrupt_payload: dict[str, Any] | None
     report_payload: dict[str, Any]
     report_paths: dict[str, str]
-    status: Literal["completed", "empty_watchlist", "degraded", "failed"]
+    status: Literal[
+        "completed",
+        "empty_watchlist",
+        "degraded",
+        "failed",
+        "awaiting_review",
+        "rejected",
+    ]
     failure_reason: str | None
     node_trace: list[dict[str, Any]]

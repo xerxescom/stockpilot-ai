@@ -86,6 +86,9 @@ def _run_research(args: argparse.Namespace) -> int:
             min_score=args.min_score,
             output_dir=args.output,
             db_url=args.db_url,
+            thread_id=args.thread_id,
+            checkpoint_db=args.checkpoint_db,
+            require_human_review=args.require_review,
         )
     except Exception as exc:
         _ensure_utf8_stdout()
@@ -94,12 +97,63 @@ def _run_research(args: argparse.Namespace) -> int:
 
     summary = {
         "run_id": state.get("run_id"),
+        "thread_id": state.get("thread_id"),
         "status": state.get("status"),
         "mode": state.get("mode"),
         "selected_symbols": state.get("selected_symbols", []),
         "report_paths": state.get("report_paths", {}),
         "failure_reason": state.get("failure_reason"),
     }
+    if state.get("status") == "awaiting_review":
+        summary["interrupt_payload"] = state.get("interrupt_payload")
+    _ensure_utf8_stdout()
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 1 if state.get("status") == "failed" else 0
+
+
+def _run_resume(args: argparse.Namespace) -> int:
+    from stockpilot.graph.research import resume_research_workflow
+
+    try:
+        if args.decision is not None:
+            drop_list = (
+                [s.strip() for s in args.drop_symbols.split(",") if s.strip()]
+                if args.drop_symbols
+                else []
+            )
+            decision_payload: dict[str, object] | None = {
+                "decision": args.decision,
+                "drop_symbols": drop_list,
+                "reviewer": args.reviewer,
+                "note": args.note,
+            }
+        else:
+            if args.drop_symbols:
+                raise ValueError("--drop-symbols 必须配合 --decision drop_symbols 使用")
+            decision_payload = None
+
+        state = resume_research_workflow(
+            thread_id=args.thread_id,
+            decision=decision_payload,
+            checkpoint_db=args.checkpoint_db,
+        )
+    except Exception as exc:
+        _ensure_utf8_stdout()
+        print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 1
+
+    summary = {
+        "run_id": state.get("run_id"),
+        "thread_id": state.get("thread_id"),
+        "status": state.get("status"),
+        "mode": state.get("mode"),
+        "selected_symbols": state.get("selected_symbols", []),
+        "report_paths": state.get("report_paths", {}),
+        "human_review": state.get("human_review"),
+        "failure_reason": state.get("failure_reason"),
+    }
+    if state.get("status") == "awaiting_review":
+        summary["interrupt_payload"] = state.get("interrupt_payload")
     _ensure_utf8_stdout()
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 1 if state.get("status") == "failed" else 0
@@ -139,6 +193,21 @@ def main(argv: list[str] | None = None) -> int:
     research_parser.add_argument("--min-score", type=float, default=50.0)
     research_parser.add_argument("--output", type=Path, default=None)
     research_parser.add_argument("--db-url", type=str, default=None)
+    research_parser.add_argument("--thread-id", type=str, default=None)
+    research_parser.add_argument("--checkpoint-db", type=Path, default=None)
+    research_parser.add_argument("--require-review", action="store_true", default=False)
+
+    resume_parser = subparsers.add_parser(
+        "resume", help="Resume an interrupted or failed LangGraph workflow from SQLite checkpoint"
+    )
+    resume_parser.add_argument("--thread-id", type=str, required=True)
+    resume_parser.add_argument("--checkpoint-db", type=Path, required=True)
+    resume_parser.add_argument(
+        "--decision", choices=["approve", "drop_symbols", "reject"], default=None
+    )
+    resume_parser.add_argument("--drop-symbols", type=str, default=None)
+    resume_parser.add_argument("--reviewer", type=str, default="analyst")
+    resume_parser.add_argument("--note", type=str, default="")
 
     baseline_parser = subparsers.add_parser(
         "baseline", help="Run deterministic rule screener and observation baseline"
@@ -170,6 +239,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "research":
         return _run_research(args)
+
+    if args.command == "resume":
+        return _run_resume(args)
 
     if args.command == "eval":
         return _run_eval(args)

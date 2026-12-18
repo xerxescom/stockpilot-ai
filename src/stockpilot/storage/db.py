@@ -110,15 +110,19 @@ def record_research_run(
     as_of: datetime,
     strategy_version: str,
 ) -> str:
-    """记录已选定的快照和策略版本，返回落库的研究运行 ID。"""
+    """记录已选定的快照和策略版本，幂等写入并返回研究运行 ID。"""
     stored_id = str(run_id)
     with session_factory.begin() as session:
-        session.add(
-            ResearchRunRow(
+        insert_run = _INSERT_BY_DIALECT[session.get_bind().dialect.name]
+        statement = (
+            insert_run(ResearchRunRow)
+            .values(
                 run_id=stored_id,
                 snapshot_id=snapshot_id,
                 as_of=as_of,
                 strategy_version=strategy_version,
             )
+            .on_conflict_do_nothing(index_elements=[ResearchRunRow.run_id])
         )
+        session.execute(statement)
     return stored_id

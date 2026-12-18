@@ -71,6 +71,30 @@ uv run --locked --offline stockpilot validate tests/fixtures/research_input_late
 uv run --locked --offline stockpilot fetch-daily examples/daily_bars_request.json
 ```
 
+## 持久化 Checkpointer 与人工审核（HITL）离线演示
+
+工作流支持通过 `--checkpoint-db` 接入 SQLite 持久化 Checkpointer 实现跨进程断点续跑，并可通过 `--require-review` 在生成最终报告前触发 LangGraph `interrupt` 等待人工审核：
+
+```powershell
+# 1. 启动研究并在人工审核节点挂起（此时不写入报告文件与账本）
+uv run --locked --offline stockpilot research `
+  --snapshot tests/fixtures/v0_snapshot `
+  --as-of 2026-08-20T20:30:00+08:00 `
+  --mode offline-demo `
+  --thread-id demo-hitl-01 `
+  --checkpoint-db artifacts/checkpoints.sqlite `
+  --require-review `
+  --output artifacts/v0_hitl_demo
+
+# 2. 从 SQLite 检查点恢复并提交审核决策（approve / drop_symbols / reject）
+uv run --locked --offline stockpilot resume `
+  --thread-id demo-hitl-01 `
+  --checkpoint-db artifacts/checkpoints.sqlite `
+  --decision approve `
+  --reviewer analyst `
+  --note "核验通过，允许发布报告"
+```
+
 ## 20 样本离线 Eval 实测指标（`stockpilot-v0-eval-20`）
 
 评测集包含 5 条正常多工具串联、4 条 PIT 防泄漏、3 条无证据拒答、3 条冲突/错配检测、3 条格式修复与超时降级、2 条图工作流边界终态（共 20 条固定样本，使用确定性模拟模型 `FakeResearchChatModel` 驱动真实工具与状态图）：
@@ -101,6 +125,6 @@ uv run --locked --offline stockpilot research `
 ## 诚实边界与当前限制（V0）
 
 - **离线演示快照属性**：`tests/fixtures/v0_snapshot/` 为可分发的脱敏合成快照，仅用于验证时间截点、确定性规则、工具调用、校验降级与图状态流转，不代表真实历史收益率。
-- **尚未包含的能力（留待 Phase 6–9）**：并行候选子图、Critic 定向重分析循环、PostgreSQL 跨进程中断恢复、人工审核中断（`interrupt`）以及带真实撮合规则的模拟仓位账本。
+- **尚未包含的能力（留待 Phase 6–9）**：并行候选子图、Critic 定向重分析循环、PostgreSQL 多 Worker 生产检查点（当前提供 SQLite 持久化 Checkpointer 与最小 HITL `interrupt` 路径）以及带真实撮合规则的模拟仓位账本。
 - **置信度语义**：报告中的 `confidence` 附带 `confidence_kind="uncalibrated_evidence"`，仅代表基于当前可见证据的把握度，不视为上涨概率。
 - **在线公告覆盖限制**：见 [公告来源核验记录](docs/phase-02-announcement-check.md) 与 [V0 交付说明](docs/v0-delivery-report.md)。

@@ -1,19 +1,24 @@
-"""LangGraph 节点实现与编排：load_snapshot -> screen -> research -> validate -> emit。"""
+"""LangGraph 节点与编排：snapshot -> screen -> research -> validate -> [review] -> emit。"""
 
 import json
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from langchain_core.language_models.chat_models import BaseChatModel
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import sessionmaker
 
 from stockpilot.agents.evidence import run_evidence_agent
 from stockpilot.data.announcements import filter_visible_announcements
 from stockpilot.data.snapshots import FrozenSnapshot, SnapshotIntegrityError, load_snapshot
+from stockpilot.graph.checkpoint import open_checkpointer
 from stockpilot.graph.state import ResearchState
 from stockpilot.llm.fake import FakeResearchChatModel
 from stockpilot.llm.models import build_chat_model
@@ -40,8 +45,43 @@ def _append_trace(
     return trace
 
 
-def build_research_graph(chat_model: BaseChatModel | None = None):
-    """构建带内存 Checkpointer 的 V0 显式状态图。"""
+class HumanReviewDecision(BaseModel):
+    """人工审核节点恢复时接受的结构化决策契约。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "drop_symbols", "reject"]
+    drop_symbols: list[str] = Field(default_factory=list)
+    reviewer: str = "analyst"
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _validate_decision(self) -> "HumanReviewDecision":
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for item in self.drop_symbols:
+            sym = item.strip()
+            if not sym:
+                raise ValueError("drop_symbols 不允许包含空字符串")
+            if sym not in seen:
+                seen.add(sym)
+                cleaned.append(sym)
+        self.drop_symbols = cleaned
+        self.reviewer = self.reviewer.strip() or "analyst"
+        self.note = self.note.strip()
+
+        if self.decision == "drop_symbols" and not self.drop_symbols:
+            raise ValueError("decision='drop_symbols' 时必须提供至少一个待剔除标的")
+        if self.decision != "drop_symbols" and self.drop_symbols:
+            raise ValueError(f"decision={self.decision!r} 时不得传入 drop_symbols")
+        return self
+
+
+def build_research_graph(
+    chat_model: BaseChatModel | None = None,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+):
+    """构建支持可注入 Checkpointer 与可选 HITL 审核的 V0 显式状态图。"""
 
     def load_snapshot_node(state: ResearchState) -> dict[str, Any]:
         snap_dir = Path(state["snapshot_dir"])
@@ -198,6 +238,77 @@ def build_research_graph(chat_model: BaseChatModel | None = None):
             ),
         }
 
+    def human_review_node(state: ResearchState) -> dict[str, Any]:
+        selected = list(state.get("selected_symbols") or [])
+        validated = list(state.get("validated_candidates") or [])
+        candidates_summary = []
+        for rec in validated:
+            analysis = rec.get("analysis") or {}
+            candidates_summary.append(
+                {
+                    "symbol": rec.get("symbol"),
+                    "status": rec.get("status"),
+                    "assessment": analysis.get("assessment") if analysis else "degraded",
+                    "confidence": analysis.get("confidence") if analysis else None,
+                }
+            )
+
+        review_payload = {
+            "run_id": state["run_id"],
+            "as_of": state["as_of"],
+            "status": state.get("status", "completed"),
+            "selected_symbols": selected,
+            "candidates": candidates_summary,
+            "allowed_decisions": ["approve", "drop_symbols", "reject"],
+        }
+        raw_decision = interrupt(review_payload)
+        decision = HumanReviewDecision.model_validate(raw_decision)
+
+        if decision.decision == "approve":
+            kept_symbols = selected
+            kept_records = validated
+            dropped_symbols: list[str] = []
+            next_status = state.get("status", "completed")
+            detail = f"人工审核通过，保留 {len(kept_symbols)} 只候选"
+        elif decision.decision == "drop_symbols":
+            unknown = [sym for sym in decision.drop_symbols if sym not in selected]
+            if unknown:
+                raise ValueError(f"不允许操作未入选标的: {unknown}")
+            drop_set = set(decision.drop_symbols)
+            kept_symbols = [sym for sym in selected if sym not in drop_set]
+            dropped_symbols = [sym for sym in selected if sym in drop_set]
+            kept_set = set(kept_symbols)
+            kept_records = [rec for rec in validated if rec.get("symbol") in kept_set]
+            if not kept_symbols:
+                next_status = "empty_watchlist"
+            else:
+                degraded_count = sum(1 for rec in kept_records if rec.get("status") != "ok")
+                next_status = "degraded" if degraded_count > 0 else "completed"
+            detail = f"人工审核剔除 {', '.join(dropped_symbols)}，剩余 {len(kept_symbols)} 只"
+        else:
+            kept_symbols = []
+            kept_records = []
+            dropped_symbols = selected
+            next_status = "rejected"
+            detail = "人工审核拒绝本次研究推荐输出"
+
+        review_record = {
+            "decision": decision.decision,
+            "reviewer": decision.reviewer,
+            "note": decision.note,
+            "kept_symbols": kept_symbols,
+            "dropped_symbols": dropped_symbols,
+            "reviewed_at": datetime.now(BEIJING).isoformat(),
+        }
+        return {
+            "selected_symbols": kept_symbols,
+            "validated_candidates": kept_records,
+            "status": next_status,  # type: ignore[typeddict-item]
+            "human_review": review_record,
+            "interrupt_payload": None,
+            "node_trace": _append_trace(state, "human_review", next_status, detail),
+        }
+
     def _finalize_outputs(state: ResearchState, *, final_node_name: str) -> dict[str, Any]:
         records = state.get("validated_candidates") or []
         model_name = (
@@ -229,6 +340,7 @@ def build_research_graph(chat_model: BaseChatModel | None = None):
             "selected_symbols": state.get("selected_symbols") or [],
             "validated_candidates": records,
             "evidence_catalog": state.get("evidence_catalog") or {},
+            "human_review": state.get("human_review"),
             "node_trace": trace,
         }
 
@@ -281,11 +393,15 @@ def build_research_graph(chat_model: BaseChatModel | None = None):
     def _route_after_screen(state: ResearchState) -> str:
         return "emit_report" if state.get("status") == "empty_watchlist" else "research_candidates"
 
+    def _route_after_validate(state: ResearchState) -> str:
+        return "human_review" if state.get("require_human_review") else "emit_report"
+
     builder = StateGraph(ResearchState)
     builder.add_node("load_snapshot", load_snapshot_node)
     builder.add_node("deterministic_screen", deterministic_screen_node)
     builder.add_node("research_candidates", research_candidates_node)
     builder.add_node("validate_and_synthesize", validate_and_synthesize_node)
+    builder.add_node("human_review", human_review_node)
     builder.add_node("emit_report", emit_report_node)
     builder.add_node("record_failure", record_failure_node)
 
@@ -301,11 +417,30 @@ def build_research_graph(chat_model: BaseChatModel | None = None):
         {"emit_report": "emit_report", "research_candidates": "research_candidates"},
     )
     builder.add_edge("research_candidates", "validate_and_synthesize")
-    builder.add_edge("validate_and_synthesize", "emit_report")
+    builder.add_conditional_edges(
+        "validate_and_synthesize",
+        _route_after_validate,
+        {"human_review": "human_review", "emit_report": "emit_report"},
+    )
+    builder.add_edge("human_review", "emit_report")
     builder.add_edge("emit_report", END)
     builder.add_edge("record_failure", END)
 
-    return builder.compile(checkpointer=MemorySaver())
+    return builder.compile(checkpointer=checkpointer if checkpointer is not None else MemorySaver())
+
+
+def _normalize_invoke_result(result: dict[str, Any], *, thread_id: str) -> ResearchState:
+    state = dict(result)
+    state["thread_id"] = thread_id
+    interrupts = state.pop("__interrupt__", None)
+    if interrupts:
+        first = interrupts[0]
+        payload = getattr(first, "value", first)
+        state["status"] = "awaiting_review"
+        state["interrupt_payload"] = payload
+    else:
+        state.setdefault("interrupt_payload", None)
+    return state  # type: ignore[return-value]
 
 
 def run_research_workflow(
@@ -322,12 +457,17 @@ def run_research_workflow(
     chat_model: BaseChatModel | None = None,
     fake_scenario: str = "auto",
     run_id: str | None = None,
+    thread_id: str | None = None,
+    checkpoint_db: Path | str | None = None,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+    require_human_review: bool = False,
 ) -> ResearchState:
-    """执行一次完整的 V0 LangGraph 盘后研究运行并返回终态。"""
+    """执行一次完整的 V0 LangGraph 盘后研究运行并返回终态或挂起态。"""
     rid = run_id or str(uuid4())
-    graph = build_research_graph(chat_model=chat_model)
+    tid = thread_id or rid
     initial_state: ResearchState = {
         "run_id": rid,
+        "thread_id": tid,
         "snapshot_dir": str(snapshot_dir),
         "as_of": as_of,
         "strategy_version": "rule-v1",
@@ -339,8 +479,55 @@ def run_research_workflow(
         "output_dir": str(output_dir) if output_dir else None,
         "db_url": db_url,
         "fake_scenario": fake_scenario,
+        "require_human_review": require_human_review,
         "node_trace": [],
     }
-    config = {"configurable": {"thread_id": rid}}
-    final_state: ResearchState = graph.invoke(initial_state, config=config)
-    return final_state
+    ctx_mgr = (
+        nullcontext(checkpointer) if checkpointer is not None else open_checkpointer(checkpoint_db)
+    )
+    with ctx_mgr as saver:
+        graph = build_research_graph(chat_model=chat_model, checkpointer=saver)
+        config = {"configurable": {"thread_id": tid}}
+        result = graph.invoke(initial_state, config=config)
+        return _normalize_invoke_result(result, thread_id=tid)
+
+
+def resume_research_workflow(
+    *,
+    thread_id: str,
+    decision: dict[str, Any] | HumanReviewDecision | None = None,
+    checkpoint_db: Path | str | None = None,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+    chat_model: BaseChatModel | None = None,
+) -> ResearchState:
+    """从持久化 Checkpointer 恢复中断或人工审核挂起的研究运行。"""
+    if checkpointer is None and checkpoint_db is None:
+        raise ValueError("跨调用恢复必须提供 checkpoint_db 或 checkpointer")
+
+    ctx_mgr = (
+        nullcontext(checkpointer) if checkpointer is not None else open_checkpointer(checkpoint_db)
+    )
+    with ctx_mgr as saver:
+        graph = build_research_graph(chat_model=chat_model, checkpointer=saver)
+        config = {"configurable": {"thread_id": thread_id}}
+        snapshot = graph.get_state(config)
+        if not snapshot.values:
+            raise ValueError(f"未找到 thread_id={thread_id} 对应的检查点")
+
+        if decision is not None:
+            parsed = (
+                decision
+                if isinstance(decision, HumanReviewDecision)
+                else HumanReviewDecision.model_validate(decision)
+            )
+            if parsed.decision == "drop_symbols":
+                selected = list(snapshot.values.get("selected_symbols") or [])
+                unknown = [sym for sym in parsed.drop_symbols if sym not in selected]
+                if unknown:
+                    raise ValueError(f"不允许操作未入选标的: {unknown}")
+            invoke_input: Any = Command(resume=parsed.model_dump(mode="json"))
+        else:
+            invoke_input = None
+
+        result = graph.invoke(invoke_input, config=config)
+        return _normalize_invoke_result(result, thread_id=thread_id)

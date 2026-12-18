@@ -57,6 +57,15 @@ def test_ingest_snapshot_idempotent_and_versioned(tmp_path: Path) -> None:
             strategy_version="rule-v1",
         )
         assert stored_id == "run-001"
+        # 同一 run_id 重复写入应幂等跳过，不触发主键冲突。
+        dup_id = record_research_run(
+            session_factory,
+            run_id="run-001",
+            snapshot_id=snapshot.manifest.snapshot_id,
+            as_of=datetime(2026, 8, 20, 20, 30, 0, tzinfo=BEIJING),
+            strategy_version="rule-v1",
+        )
+        assert dup_id == "run-001"
         with session_factory() as session:
             assert session.scalar(select(func.count()).select_from(ResearchRunRow)) == 1
     finally:
