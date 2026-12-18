@@ -1,44 +1,182 @@
 """命令行入口：负责参数、文件读取和输出，不承担具体的研究校验规则。
 
-示例：stockpilot validate tests/fixtures/research_input.json
+示例：
+- stockpilot validate tests/fixtures/research_input.json
+- stockpilot fetch-daily examples/daily_bars_request.json
+- stockpilot research --snapshot tests/fixtures/v0_snapshot --as-of 2026-08-20T20:30:00+08:00
+- stockpilot baseline --snapshot tests/fixtures/v0_snapshot --as-of 2026-08-20T20:30:00+08:00
+- stockpilot eval --suite evals/cases/v0_eval_20.json
 """
 
 import argparse
 import json
 import sys
+from datetime import datetime
 from io import TextIOWrapper
 from pathlib import Path
 
 from stockpilot.config import get_log_level
 from stockpilot.logging import configure_logging, log_validation
 from stockpilot.schemas.common import DataQualityIssue
-from stockpilot.validation import make_result, validate_input
+from stockpilot.validation import BEIJING, make_result, validate_input
+
+
+def _ensure_utf8_stdout() -> None:
+    if isinstance(sys.stdout, TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+
+def _run_baseline(args: argparse.Namespace) -> int:
+    from stockpilot.data.calendar import TradingCalendar
+    from stockpilot.data.snapshots import SnapshotIntegrityError, load_snapshot
+    from stockpilot.evaluation.labels import compute_observation_labels
+    from stockpilot.evaluation.metrics import summarize_baseline
+    from stockpilot.services.market import compute_market_regime
+    from stockpilot.services.screener import ScreenerConfig, screen_candidates
+
+    try:
+        as_of = datetime.fromisoformat(args.as_of)
+        if as_of.tzinfo is None or as_of.utcoffset() is None:
+            raise ValueError("as-of 必须包含显式时区")
+        snapshot = load_snapshot(args.snapshot)
+        as_of_date = as_of.astimezone(BEIJING).date()
+        calendar = TradingCalendar.from_dates(snapshot.calendar_dates)
+        regime = compute_market_regime(
+            snapshot.index_bars,
+            snapshot.bars_by_symbol,
+            as_of_date=as_of_date,
+            index_symbol=snapshot.manifest.index_symbol,
+        )
+        cfg = ScreenerConfig(min_score=args.min_score, max_candidates=args.max_candidates)
+        screener = screen_candidates(snapshot, as_of_date=as_of_date, config=cfg)
+        labels = {
+            c.symbol: compute_observation_labels(
+                snapshot, c.symbol, trade_date=as_of_date, calendar=calendar
+            )
+            for c in screener.selected
+        }
+        payload = {
+            "snapshot_id": snapshot.manifest.snapshot_id,
+            "as_of": as_of.isoformat(),
+            "market_regime": regime.model_dump(mode="json"),
+            "screener": screener.model_dump(mode="json"),
+            "baseline_summary": summarize_baseline(screener, labels),
+        }
+    except (SnapshotIntegrityError, ValueError, OSError) as exc:
+        _ensure_utf8_stdout()
+        print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 1
+
+    _ensure_utf8_stdout()
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run_research(args: argparse.Namespace) -> int:
+    from stockpilot.graph.research import run_research_workflow
+
+    try:
+        state = run_research_workflow(
+            snapshot_dir=args.snapshot,
+            as_of=args.as_of,
+            mode=args.mode,
+            model_provider=args.provider,
+            model_name=args.model,
+            max_candidates=args.max_candidates,
+            min_score=args.min_score,
+            output_dir=args.output,
+            db_url=args.db_url,
+        )
+    except Exception as exc:
+        _ensure_utf8_stdout()
+        print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False, indent=2))
+        return 1
+
+    summary = {
+        "run_id": state.get("run_id"),
+        "status": state.get("status"),
+        "mode": state.get("mode"),
+        "selected_symbols": state.get("selected_symbols", []),
+        "report_paths": state.get("report_paths", {}),
+        "failure_reason": state.get("failure_reason"),
+    }
+    _ensure_utf8_stdout()
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 1 if state.get("status") == "failed" else 0
+
+
+def _run_eval(args: argparse.Namespace) -> int:
+    from stockpilot.evaluation.agent_eval import format_eval_table, run_eval_suite
+
+    report = run_eval_suite(args.suite, output_path=args.output)
+    _ensure_utf8_stdout()
+    print(format_eval_table(report))
+    return 0 if report.get("passed_all_gates", False) else 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    """返回进程退出码：0=通过，1=输入校验失败，2=读取或配置错误。
-
-    argv 为 None 时读取命令行参数；测试可直接传列表，无需每次创建子进程。
-    """
-    parser = argparse.ArgumentParser(description="StockPilot offline input validator")
-    # 当前只有 validate 子命令，解析后 args.path 是 pathlib.Path 对象。
+    """分发子命令：0=成功，1=校验失败或无可用行情，2=输入/本地操作错误。"""
+    parser = argparse.ArgumentParser(description="StockPilot input validation and V0 research CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
+
     validate_parser = subparsers.add_parser("validate", help="Validate a UTF-8 research JSON file")
     validate_parser.add_argument("path", type=Path)
+
+    fetch_parser = subparsers.add_parser(
+        "fetch-daily", help="Fetch one stock's historical daily bars"
+    )
+    fetch_parser.add_argument("path", type=Path)
+
+    research_parser = subparsers.add_parser(
+        "research", help="Run V0 LangGraph research workflow on a frozen snapshot"
+    )
+    research_parser.add_argument("--snapshot", type=Path, required=True)
+    research_parser.add_argument("--as-of", type=str, required=True)
+    research_parser.add_argument("--mode", choices=["offline-demo", "live"], default="offline-demo")
+    research_parser.add_argument("--provider", type=str, default=None)
+    research_parser.add_argument("--model", type=str, default=None)
+    research_parser.add_argument("--max-candidates", type=int, default=3)
+    research_parser.add_argument("--min-score", type=float, default=50.0)
+    research_parser.add_argument("--output", type=Path, default=None)
+    research_parser.add_argument("--db-url", type=str, default=None)
+
+    baseline_parser = subparsers.add_parser(
+        "baseline", help="Run deterministic rule screener and observation baseline"
+    )
+    baseline_parser.add_argument("--snapshot", type=Path, required=True)
+    baseline_parser.add_argument("--as-of", type=str, required=True)
+    baseline_parser.add_argument("--max-candidates", type=int, default=3)
+    baseline_parser.add_argument("--min-score", type=float, default=50.0)
+
+    eval_parser = subparsers.add_parser("eval", help="Run deterministic offline evaluation suite")
+    eval_parser.add_argument("--suite", type=Path, required=True)
+    eval_parser.add_argument("--output", type=Path, default=None)
+
     args = parser.parse_args(argv)
 
     try:
         logger = configure_logging(get_log_level())
     except ValueError as exc:
-        # 配置错误意味着程序无法按预期启动，不属于研究输入的业务错误。
         print(str(exc), file=sys.stderr)
         return 2
 
+    if args.command == "fetch-daily":
+        from stockpilot.data.cli import run_fetch
+
+        return run_fetch(args.path, logger)
+
+    if args.command == "baseline":
+        return _run_baseline(args)
+
+    if args.command == "research":
+        return _run_research(args)
+
+    if args.command == "eval":
+        return _run_eval(args)
+
     try:
-        # utf-8-sig 同时兼容普通 UTF-8 和 Windows 编辑器可能写入的 UTF-8 BOM。
         raw_json = args.path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError):
-        # 文件没读成功，还没有可信 run_id。用固定说明，不回显系统异常细节。
         result = make_result(
             None,
             [
@@ -53,21 +191,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         exit_code = 2
     else:
-        # 只有文件读取成功才进入校验；结构失败和业务失败都返回退出码 1。
         result = validate_input(raw_json)
         exit_code = 0 if result["status"] == "valid" else 1
 
-    # stdout 留给 JSON 结果，stderr 留给日志，管道读取结果时不会混入诊断消息。
-    # 固定真实输出流的编码，避免 Windows 重定向时用本地编码写出中文。
-    # 测试或调用方可能传入 StringIO 等文本流，它们无需配置字节编码。
-    if isinstance(sys.stdout, TextIOWrapper):
-        sys.stdout.reconfigure(encoding="utf-8")
-    # 保留中文字符；ensure_ascii=False 不影响结果作为合法 JSON 被程序读取。
+    _ensure_utf8_stdout()
     print(json.dumps(result, ensure_ascii=False, indent=2))
     log_validation(logger, result)
     return exit_code
 
 
 if __name__ == "__main__":
-    # 将函数返回值交给操作系统，使脚本可以通过退出码判断本次验证是否成功。
     raise SystemExit(main())

@@ -1,0 +1,47 @@
+{
+  "as_of": "2026-08-20T20:30:00+08:00",
+  "collection_mode": "synthetic_fixture",
+  "created_at": "2026-08-28T18:00:00+08:00",
+  "date_end": "2026-08-28",
+  "date_start": "2026-04-01",
+  "files": [
+    {
+      "path": "bars.json",
+      "record_count": 927,
+      "sha256": "7ced9671559d93bca9c6cf3e544b15f53e48cad8fa7df1aace416e7a594f7a29"
+    },
+    {
+      "path": "index_bars.json",
+      "record_count": 103,
+      "sha256": "c8acf8655b634aeb2449e7e0669d327ba28aa609048166cb3939da48a23c156a"
+    },
+    {
+      "path": "announcements.json",
+      "record_count": 7,
+      "sha256": "847002563cbb948dca3765e5030b9b97c0046f95f916a300080bf5c9900f9aa3"
+    },
+    {
+      "path": "calendar.json",
+      "record_count": 103,
+      "sha256": "b06531322ecb173f83ada4efd9f1bf0a9989e9292c26b7eebb89b786295b8022"
+    }
+  ],
+  "index_symbol": "000300",
+  "snapshot_id": "snap-v0-demo-20260820",
+  "symbols": [
+    "600001",
+    "600002",
+    "000001",
+    "000002",
+    "600003",
+    "000004",
+    "600004",
+    "000005",
+    "600005"
+  ],
+  "transform_version": "norm-v1",
+  "universe_version": "demo-mainboard-v0",
+  "warnings": [
+    "合成离线演示快照：仅用于工程契约、时间截点防泄漏与 Agent 评测验证，不代表真实市场行情。"
+  ]
+}

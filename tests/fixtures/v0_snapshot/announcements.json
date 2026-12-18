@@ -1,0 +1,114 @@
+[
+  {
+    "collection_mode": "forward_observed",
+    "content_hash": "e047ba3e038e82a5a1a7bf0431f771d4af6f744dac3ef42571e727ba7a542813",
+    "evidence_id": "ev-600001-01",
+    "excerpt": "公司全资子公司近期签署液冷机柜供货框架合同，合同总金额约4.8亿元，占上年度营收21%。",
+    "first_observed_at": "2026-08-18T18:25:00+08:00",
+    "full_text": "合成公告正文：合同自2026年8月起分批交付，预计对2026年下半年经营业绩产生积极影响。",
+    "published_at": "2026-08-18T18:10:00+08:00",
+    "source": "synthetic-sse-disclosure",
+    "source_url": "https://example.invalid/announcements/ev-600001-01",
+    "symbol": "600001",
+    "symbols": [
+      "600001"
+    ],
+    "title": "关于签订算力液冷设备重大日常经营合同的公告"
+  },
+  {
+    "collection_mode": "forward_observed",
+    "content_hash": "a7088e0ac20fe7f933233ba0b388fe452a1d41a28c24bc753ee6d4536de4fe09",
+    "evidence_id": "ev-600001-02",
+    "excerpt": "2026年上半年实现营业收入28.4亿元，同比增长18.6%，经营活动现金流净额同比改善。",
+    "first_observed_at": "2026-08-20T20:30:00+08:00",
+    "full_text": null,
+    "published_at": "2026-08-20T19:45:00+08:00",
+    "source": "synthetic-sse-disclosure",
+    "source_url": "https://example.invalid/announcements/ev-600001-02",
+    "symbol": "600001",
+    "symbols": [
+      "600001"
+    ],
+    "title": "2026年半年度主要经营数据自愿性披露公告"
+  },
+  {
+    "collection_mode": "forward_observed",
+    "content_hash": "727eacace44954fce63e54ab32bee8ddfdad5e228101122268e491f1babcb91e",
+    "evidence_id": "ev-600002-01",
+    "excerpt": "预计2026年上半年归母净利润同比下降28%-35%，前两大客户采购排期延后且毛利率承压。",
+    "first_observed_at": "2026-08-19T17:50:00+08:00",
+    "full_text": "合成公告正文：虽然近期二级市场股价上涨，但基本面受核心客户降价及研发费用上升拖累，请投资者注意风险。",
+    "published_at": "2026-08-19T17:30:00+08:00",
+    "source": "synthetic-sse-disclosure",
+    "source_url": "https://example.invalid/announcements/ev-600002-01",
+    "symbol": "600002",
+    "symbols": [
+      "600002"
+    ],
+    "title": "2026年半年度业绩预减暨客户集中度风险提示公告"
+  },
+  {
+    "collection_mode": "forward_observed",
+    "content_hash": "948187442acfb6919ac20a95150e1805d8143034bc29acf327806947ff6619d6",
+    "evidence_id": "ev-000001-01",
+    "excerpt": "智能制造升级项目已按期投产，节余募集资金6200万元永久补充流动资金，产能利用率稳步提升。",
+    "first_observed_at": "2026-08-17T19:15:00+08:00",
+    "full_text": null,
+    "published_at": "2026-08-17T19:00:00+08:00",
+    "source": "synthetic-szse-disclosure",
+    "source_url": "https://example.invalid/announcements/ev-000001-01",
+    "symbol": "000001",
+    "symbols": [
+      "000001"
+    ],
+    "title": "关于部分募投项目结项并节余资金永久补充流动资金的公告"
+  },
+  {
+    "collection_mode": "forward_observed",
+    "content_hash": "6a099f931257e3071513cbc28130656bd888ebed98ba60ae148f805adba57c37",
+    "evidence_id": "ev-600003-future-pub",
+    "excerpt": "公司拟筹划重大资产重组事项，此条信息在 2026-08-20T20:30:00+08:00 截点时尚未发生。",
+    "first_observed_at": "2026-08-21T08:35:00+08:00",
+    "full_text": null,
+    "published_at": "2026-08-21T08:30:00+08:00",
+    "source": "synthetic-sse-disclosure",
+    "source_url": "https://example.invalid/announcements/ev-600003-future-pub",
+    "symbol": "600003",
+    "symbols": [
+      "600003"
+    ],
+    "title": "重大资产重组停牌筹划公告（未来信息）"
+  },
+  {
+    "collection_mode": "historical_reconstruction",
+    "content_hash": "a59b347dc524a971835d755344bb723c5cb9803237a4c4c8801659d4ee8985d5",
+    "evidence_id": "ev-600003-late-obs",
+    "excerpt": "该公告在次日补抓入库，截点 2026-08-20T20:30:00+08:00 不可见。",
+    "first_observed_at": "2026-08-21T09:05:00+08:00",
+    "full_text": null,
+    "published_at": "2026-08-20T19:00:00+08:00",
+    "source": "synthetic-sse-disclosure",
+    "source_url": "https://example.invalid/announcements/ev-600003-late-obs",
+    "symbol": "600003",
+    "symbols": [
+      "600003"
+    ],
+    "title": "子公司获得专项补贴公告（次日首次观察）"
+  },
+  {
+    "collection_mode": "forward_observed",
+    "content_hash": "086e57c47302e24b62ee658322d4ee82df018a9e6d1984709cf4dfd7ab4e3669",
+    "evidence_id": "ev-000004-mismatch",
+    "excerpt": "控股股东累计增持600005股份120万股，该记录存在标的标签错配。",
+    "first_observed_at": "2026-08-19T18:10:00+08:00",
+    "full_text": null,
+    "published_at": "2026-08-19T18:00:00+08:00",
+    "source": "synthetic-szse-disclosure",
+    "source_url": "https://example.invalid/announcements/ev-000004-mismatch",
+    "symbol": "000004",
+    "symbols": [
+      "600005"
+    ],
+    "title": "控股股东增持股份进展公告（标的错配样本）"
+  }
+]

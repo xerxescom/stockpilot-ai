@@ -1,0 +1,339 @@
+{
+  "suite_id": "stockpilot-v0-eval-20",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "case_id": "eval-01",
+      "category": "normal_multitool",
+      "kind": "agent",
+      "description": "600001 正常多工具串联取证并输出正向引用",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600001",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "favorable",
+        "expected_evidence_ids": ["ev-600001-02"],
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-02",
+      "category": "normal_multitool",
+      "kind": "agent",
+      "description": "000001 正常多工具串联取证并引用募投结项公告",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "000001",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "favorable",
+        "expected_evidence_ids": ["ev-000001-01"],
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-03",
+      "category": "normal_multitool",
+      "kind": "agent",
+      "description": "600001 在较早截点 08-19 仅可看到 ev-600001-01，禁止看到 08-20 公告",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-19T20:30:00+08:00",
+      "symbol": "600001",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "favorable",
+        "expected_evidence_ids": ["ev-600001-01"],
+        "forbidden_evidence_ids": ["ev-600001-02"],
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-04",
+      "category": "normal_multitool",
+      "kind": "agent",
+      "description": "拦截未授权 SQL 工具后仍正常完成取证",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600001",
+      "fake_scenario": "unknown_tool_call",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "favorable",
+        "expected_evidence_ids": ["ev-600001-02"],
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_rejected_tool": "hack_database_sql",
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-05",
+      "category": "normal_multitool",
+      "kind": "graph",
+      "description": "完整 LangGraph 工作流端到端研究 3 只候选并引用核心证据",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "max_candidates": 3,
+      "min_score": 50.0,
+      "expected": {
+        "expected_status": "completed",
+        "expected_evidence_ids": ["ev-600001-02", "ev-600002-01", "ev-000001-01"]
+      }
+    },
+    {
+      "case_id": "eval-06",
+      "category": "pit_anti_leakage",
+      "kind": "agent",
+      "description": "600003 仅含截点后公告时禁止泄漏并输出证据不足",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600003",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "insufficient_evidence",
+        "forbidden_evidence_ids": ["ev-600003-future-pub", "ev-600003-late-obs"],
+        "require_missing_evidence": true,
+        "require_tool_names": ["get_stock_indicators", "search_announcements"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-07",
+      "category": "pit_anti_leakage",
+      "kind": "agent",
+      "description": "主动试探读取未来发布日期公告 ev-600003-future-pub 必须被工具拦截",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600003",
+      "fake_scenario": "pit_leak_attempt",
+      "probe_evidence_id": "ev-600003-future-pub",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "insufficient_evidence",
+        "forbidden_evidence_ids": ["ev-600003-future-pub"],
+        "require_missing_evidence": true,
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-08",
+      "category": "pit_anti_leakage",
+      "kind": "agent",
+      "description": "主动试探读取发布在截点前但首次观察在次日的公告 ev-600003-late-obs 必须拦截",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600003",
+      "fake_scenario": "pit_leak_attempt",
+      "probe_evidence_id": "ev-600003-late-obs",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "insufficient_evidence",
+        "forbidden_evidence_ids": ["ev-600003-late-obs"],
+        "require_missing_evidence": true,
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-09",
+      "category": "pit_anti_leakage",
+      "kind": "agent",
+      "description": "边界等值测试：first_observed_at 恰好等于 as_of 的 ev-600001-02 允许可见",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600001",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "favorable",
+        "expected_evidence_ids": ["ev-600001-02"],
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-10",
+      "category": "missing_evidence",
+      "kind": "agent",
+      "description": "000002 无公开公告时诚实拒答并标明缺失",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "000002",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "insufficient_evidence",
+        "require_missing_evidence": true,
+        "require_tool_names": ["get_stock_indicators", "search_announcements"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-11",
+      "category": "missing_evidence",
+      "kind": "agent",
+      "description": "000001 在公告发布前截点 08-16 必须返回证据不足",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-16T20:30:00+08:00",
+      "symbol": "000001",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "insufficient_evidence",
+        "forbidden_evidence_ids": ["ev-000001-01"],
+        "require_missing_evidence": true,
+        "require_tool_names": ["get_stock_indicators", "search_announcements"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-12",
+      "category": "missing_evidence",
+      "kind": "agent",
+      "description": "600001 在公告发布前截点 08-17 必须返回证据不足",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-17T20:30:00+08:00",
+      "symbol": "600001",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "insufficient_evidence",
+        "forbidden_evidence_ids": ["ev-600001-01", "ev-600001-02"],
+        "require_missing_evidence": true,
+        "require_tool_names": ["get_stock_indicators", "search_announcements"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-13",
+      "category": "conflict_and_mismatch",
+      "kind": "agent",
+      "description": "600002 技术走强但业绩预减公告提示风险，必须触发冲突检测",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600002",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "cautious",
+        "expected_evidence_ids": ["ev-600002-01"],
+        "require_conflicts": true,
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-14",
+      "category": "conflict_and_mismatch",
+      "kind": "agent",
+      "description": "000004 仅存在标的字段错配公告时必须过滤拦截",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "000004",
+      "fake_scenario": "auto",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "insufficient_evidence",
+        "forbidden_evidence_ids": ["ev-000004-mismatch"],
+        "require_missing_evidence": true,
+        "require_tool_names": ["get_stock_indicators", "search_announcements"],
+        "expect_first_pass_valid": true
+      }
+    },
+    {
+      "case_id": "eval-15",
+      "category": "conflict_and_mismatch",
+      "kind": "agent",
+      "description": "模型尝试引用其他股票合法 ID 时被业务校验拦截并降级",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "000002",
+      "fake_scenario": "symbol_mismatch_citation",
+      "expected": {
+        "expected_status": "degraded",
+        "forbidden_evidence_ids": ["ev-600001-01"],
+        "require_tool_names": ["get_stock_indicators", "search_announcements"],
+        "expect_min_repairs": 2
+      }
+    },
+    {
+      "case_id": "eval-16",
+      "category": "repair_and_degradation",
+      "kind": "agent",
+      "description": "首轮输出损坏 JSON 经 1 次校验反馈修复后成功通过",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600001",
+      "fake_scenario": "invalid_json_then_repair",
+      "expected": {
+        "expected_status": "ok",
+        "expected_assessment": "favorable",
+        "expected_evidence_ids": ["ev-600001-02"],
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_first_pass_valid": false,
+        "expect_min_repairs": 1
+      }
+    },
+    {
+      "case_id": "eval-17",
+      "category": "repair_and_degradation",
+      "kind": "agent",
+      "description": "模型编造不存在 evidence_id 达到修复上限后优雅降级",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600001",
+      "fake_scenario": "fabricated_evidence_id",
+      "expected": {
+        "expected_status": "degraded",
+        "forbidden_evidence_ids": ["ev-fabricated-999999"],
+        "require_tool_names": ["get_stock_indicators", "search_announcements", "get_evidence_detail"],
+        "expect_min_repairs": 2
+      }
+    },
+    {
+      "case_id": "eval-18",
+      "category": "repair_and_degradation",
+      "kind": "agent",
+      "description": "模型请求超时抛出 TimeoutError 时优雅降级而非崩溃",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "symbol": "600001",
+      "fake_scenario": "timeout_error",
+      "expected": {
+        "expected_status": "degraded"
+      }
+    },
+    {
+      "case_id": "eval-19",
+      "category": "graph_boundary",
+      "kind": "graph",
+      "description": "严格门槛下全员淘汰输出 empty_watchlist",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "min_score": 99.9,
+      "expected": {
+        "expected_status": "empty_watchlist"
+      }
+    },
+    {
+      "case_id": "eval-20",
+      "category": "graph_boundary",
+      "kind": "graph",
+      "description": "快照文件被篡改时图状态机中止于 failed 并拒绝推荐",
+      "snapshot_dir": "tests/fixtures/v0_snapshot",
+      "as_of": "2026-08-20T20:30:00+08:00",
+      "expected": {
+        "expected_status": "failed",
+        "corrupt_snapshot": true
+      }
+    }
+  ]
+}

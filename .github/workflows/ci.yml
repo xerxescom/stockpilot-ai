@@ -1,0 +1,37 @@
+name: StockPilot AI CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.12 and sync dependencies
+        run: uv sync --locked
+
+      - name: Lint and format check
+        run: |
+          uv run --locked --offline ruff check src tests scripts
+          uv run --locked --offline ruff format --check src tests scripts
+
+      - name: Run unit, contract, and LangGraph tests
+        run: uv run --locked --offline pytest -q
+
+      - name: Run Phase 1 input validation smoke checks
+        run: |
+          uv run --locked --offline stockpilot validate tests/fixtures/research_input.json
+          ! uv run --locked --offline stockpilot validate tests/fixtures/research_input_late.json
+
+      - name: Run V0 research demo and 20-case offline Eval
+        run: |
+          uv run --locked --offline stockpilot research --snapshot tests/fixtures/v0_snapshot --as-of 2026-08-20T20:30:00+08:00 --mode offline-demo --output artifacts/ci_demo
+          uv run --locked --offline stockpilot eval --suite evals/cases/v0_eval_20.json --output artifacts/ci_eval.json
